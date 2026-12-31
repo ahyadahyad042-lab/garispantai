@@ -1,0 +1,94 @@
+name: Buat APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Siapkan proyek Android
+        run: |
+          GAME=index.html
+          test -f "$GAME" || GAME=$(ls -t *.html 2>/dev/null | head -1)
+          test -n "$GAME" || { echo "File game (.html) belum di-upload ke halaman utama repo"; exit 1; }
+          echo "Memakai file: $GAME"
+          mkdir -p app/src/main/assets app/src/main/java/com/garispantai/game
+          cp "$GAME" app/src/main/assets/index.html
+          cat > settings.gradle <<'X'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'GarisPantai'
+          include ':app'
+          X
+          cat > build.gradle <<'X'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          X
+          cat > app/build.gradle <<'X'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.garispantai.game'
+            compileSdk 34
+            defaultConfig { applicationId 'com.garispantai.game'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          X
+          cat > app/src/main/AndroidManifest.xml <<'X'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Garis Pantai" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          X
+          cat > app/src/main/java/com/garispantai/game/MainActivity.java <<'X'
+          package com.garispantai.game;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+            private WebView web;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              web = new WebView(this);
+              WebSettings s = web.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              setContentView(web);
+              web.loadUrl("file:///android_asset/index.html");
+            }
+            @Override public void onWindowFocusChanged(boolean f) {
+              super.onWindowFocusChanged(f);
+              if (f) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                  | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+            }
+            @Override protected void onPause() { super.onPause(); web.onPause(); }
+            @Override protected void onResume() { super.onResume(); web.onResume(); }
+          }
+          X
+      - name: Build
+        run: gradle assembleDebug --no-daemon
+      - name: Ganti nama APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk GarisPantai.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GarisPantai-APK
+          path: GarisPantai.apk
